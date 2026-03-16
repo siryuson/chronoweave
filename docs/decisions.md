@@ -98,19 +98,27 @@ These features are designed for addition after the v0.1 core pipeline is stable,
 ### v0.2: Expression and primitive expansion
 
 - **Scalar literals**: domain-free literals inferred from usage context (`close / lag::<1>(close) - 1.0`)
-- **Unary math primitives**: `abs`, `log`, `sign`, `pow` — stateless same-domain InlineExpr
+- **Unary negation**: `-x` desugars to `0.0 - x` (depends on literal support)
+- **Unary math primitives**: `abs`, `log`, `sign` — stateless same-domain InlineExpr
+- **`pow(x, y)`**: dual-input same-domain operator, second arg can be literal or stream
 - **Same-domain rolling primitives**: `ts_sum`, `ts_mean`, `ts_std`, `ts_min`, `ts_max`, `ts_rank` — PrimitiveField with const generic window size
 - **Cross-domain rolling expansion**: `window_mean`, `window_std`, etc. following the existing `window_xxx::<To>` pattern
 
 ### v0.3: Conditional logic
 
 - **Comparison operators**: `>`, `<`, `>=`, `<=`, `==`, `!=` producing `Stream<bool, C>` — same-domain InlineExpr
-- **`select(cond, a, b)` primitive**: conditional selection, same-domain, InlineExpr — all three inputs must share the same domain
+- **Boolean operators**: `&` (AND), `|` (OR), `!` (NOT) on `Stream<bool, C>` — same-domain InlineExpr
+- **`select(cond, a, b)` primitive**: pointwise conditional selection — all three inputs must share the same domain, both branches are always evaluated (no short-circuit, no `if/else` sugar — this is a value multiplexer, not control flow)
 - **Multi-input rolling primitives**: `ts_corr::<N>(x, y)`, `ts_cov::<N>(x, y)` — PrimitiveField with multiple input ports
 
-### Future (toward v1.0)
+### v0.4+: Scalar transforms
 
-- `map`/closure support for general-purpose scalar transforms
-- `if`/`else` expression sugar desugaring to `select`
-- unary negation (`-x`)
-- literal constants beyond numeric (e.g. boolean literals for `select`)
+- **`.map(|v| expr)`**: the only method-call syntax in the DSL; applies a Rust closure to each scalar value; the closure sees plain `T`, not `Stream<T, C>`
+- No other method calls are planned; all primitives use function-call syntax
+
+### Design decisions for future syntax
+
+- **No `if/else` expression sugar**: following Faust and Halide, conditional selection uses `select()` only. `if/else` implies control flow (one branch not evaluated), which is misleading in a dataflow graph where both branches always exist and execute.
+- **Boolean operators use `&` `|` `!`**, not `&&` `||`. `&&`/`||` imply short-circuit evaluation, which does not exist in stream computation.
+- **`pow` is a dual-input operator**, not a const-generic primitive. `pow(x, 2.0)` and `pow(x, y)` both work.
+- **`.map()` is the only method call**. All other DSL operations (including future additions) use function-call syntax to keep the callable model uniform.

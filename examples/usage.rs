@@ -1,149 +1,319 @@
 // ============================================================
-// chronoweave usage — complete API surface reference
+// chronoweave — complete syntax surface reference
 // ============================================================
 //
-// This file demonstrates all user-facing API patterns.
-// It is a design-time reference, not yet compilable.
+// This file shows ALL planned user-facing syntax across versions.
+// Each section is marked with its target version.
+// This is a design-time reference, not compilable.
 
 use chronoweave::*;
 
 // ============================================================
-// Domain types — user-defined ZSTs
+// Domain types (v0.1)
 // ============================================================
 
-struct Trade;   // tick-level trade events
-struct Book;    // order book snapshots
-struct Timer1s; // 1-second timer ticks
+struct Trade;
+struct Book;
+struct Timer1s;
+struct Bar1d;
 
 // ============================================================
-// Module 1: Simple single-domain factor
+// Module declaration (v0.1)
 // ============================================================
 
-/// Tick-level return: (close - prev_close) / prev_close
+// Basic form: struct name = PascalCase of fn name
 #[module]
-fn tick_return(close: Stream<f64, Trade>) -> Stream<f64, Trade> {
-    (close - lag::<1>(close)) / lag::<1>(close)
+fn simple(x: Stream<f64, Trade>) -> Stream<f64, Trade> {
+    lag::<1>(x)
 }
+// → struct Simple
 
-// ============================================================
-// Module 2: Multi-domain factor with cross-domain state
-// ============================================================
+// Explicit struct name
+#[module(name = "TickReturn")]
+fn tick_ret(close: Stream<f64, Trade>) -> Stream<f64, Trade> {
+    close - lag::<1>(close)
+}
+// → struct TickReturn
 
-/// Combines tick prices with order book data and periodic snapshots.
-///
-/// - Trade domain: computes lagged price spread relative to book mid
-/// - Timer1s domain: emits 1-second windowed sum of the spread
-///
-/// Demonstrates: lag, hold, window_sum, arithmetic, multi-output,
-///               cross-domain state transfer, tuple return.
+// Multi-output
 #[module]
-fn alpha(
+fn multi_out(
     trade: Stream<f64, Trade>,
     book: Stream<f64, Book>,
     timer: Stream<(), Timer1s>,
 ) -> (Stream<f64, Trade>, Stream<f64, Timer1s>) {
-    let lagged  = lag::<3>(trade);
-    let mid     = hold::<Trade>(book);     // Book → Trade: latest book mid
-    let spread  = lagged - mid;
-    let windowed = window_sum::<Timer1s>(spread); // Trade → Timer1s: tumbling sum
-    (spread, windowed)
+    let x = lag::<3>(trade);
+    let mid = hold::<Trade>(book);
+    let spread = x - mid;
+    let w = window_sum::<Timer1s>(spread);
+    (spread, w)
 }
 
 // ============================================================
-// Module 3: Cross-module composition
+// Primitive calls — v0.1 built-ins
 // ============================================================
 
-/// Calls alpha internally and adds a momentum term.
-///
-/// Demonstrates: module calling module, tuple destructuring,
-///               stream reuse (trade used in both alpha and lag).
 #[module]
-fn composite(
+fn v01_primitives(
     trade: Stream<f64, Trade>,
     book: Stream<f64, Book>,
     timer: Stream<(), Timer1s>,
+) -> (Stream<f64, Trade>, Stream<f64, Timer1s>) {
+    let a = lag::<5>(trade);            // same-domain delay, const generic N
+    let b = hold::<Trade>(book);        // cross-domain hold, type generic To
+    let c = window_sum::<Timer1s>(a);   // cross-domain tumbling sum, type generic To
+
+    // Arithmetic: binary only in v0.1
+    let d = a + b;
+    let e = a - b;
+    let f = a * b;
+    let g = a / b;
+
+    // Parenthesized sub-expressions
+    let h = (a + b) * (a - b);
+
+    // Stream reuse: same binding used multiple times
+    let i = trade + trade;  // valid: stream is a graph node reference, not consumed
+
+    (h, c)
+}
+
+// ============================================================
+// Let bindings and destructuring (v0.1)
+// ============================================================
+
+#[module]
+fn bindings_demo(
+    t: Stream<f64, Trade>,
+    b: Stream<f64, Book>,
+    timer: Stream<(), Timer1s>,
 ) -> Stream<f64, Trade> {
-    let (spread, _windowed) = alpha(trade, book, timer);
-    let momentum = trade - lag::<10>(trade);
-    spread + momentum   // stream reuse: trade feeds both alpha and lag
+    // Simple let
+    let x = lag::<3>(t);
+
+    // Tuple destructuring from multi-output module
+    let (spread, _windowed) = multi_out(t, b, timer);
+
+    // Unused binding with _ prefix (liveness pruning applies)
+    let _unused = lag::<1>(t);
+
+    spread + x
 }
 
 // ============================================================
-// Module 4: Custom struct name
+// Cross-module composition (v0.1)
 // ============================================================
 
-/// Demonstrates #[module(name = "...")] for explicit struct naming.
-#[module(name = "BookSpread")]
-fn spread(bid: Stream<f64, Book>, ask: Stream<f64, Book>) -> Stream<f64, Book> {
-    ask - bid
+#[module]
+fn outer(
+    t: Stream<f64, Trade>,
+    b: Stream<f64, Book>,
+    timer: Stream<(), Timer1s>,
+) -> Stream<f64, Trade> {
+    // Call another #[module]; alpha is fully encapsulated
+    let (spread, _w) = multi_out(t, b, timer);
+    spread + t
 }
-// → generates struct BookSpread, not struct Spread
 
 // ============================================================
-// Runtime usage
+// v0.2: Scalar literals
+// ============================================================
+
+#[module]
+fn normalized_return(close: Stream<f64, Trade>) -> Stream<f64, Trade> {
+    // Literals are domain-free; domain inferred from context
+    close / lag::<1>(close) - 1.0
+}
+
+#[module]
+fn weighted_combo(
+    a: Stream<f64, Trade>,
+    b: Stream<f64, Trade>,
+) -> Stream<f64, Trade> {
+    a * 0.7 + b * 0.3
+}
+
+#[module]
+fn with_epsilon(x: Stream<f64, Trade>) -> Stream<f64, Trade> {
+    x / (lag::<1>(x) + 1e-12)
+}
+
+// ============================================================
+// v0.2: Unary math primitives
+// ============================================================
+
+#[module]
+fn unary_demo(x: Stream<f64, Trade>) -> Stream<f64, Trade> {
+    abs(x)              // |x|, InlineExpr
+}
+
+#[module]
+fn log_return(close: Stream<f64, Trade>) -> Stream<f64, Trade> {
+    log(close / lag::<1>(close))   // ln(close/prev)
+}
+
+#[module]
+fn sign_demo(x: Stream<f64, Trade>) -> Stream<f64, Trade> {
+    sign(x)             // -1.0, 0.0, or 1.0
+}
+
+#[module]
+fn power_demo(x: Stream<f64, Trade>) -> Stream<f64, Trade> {
+    pow(x, 2.0)         // x^2, second arg is literal
+}
+
+// ============================================================
+// v0.2: Same-domain rolling primitives
+// ============================================================
+
+#[module]
+fn rolling_demo(close: Stream<f64, Bar1d>) -> Stream<f64, Bar1d> {
+    let avg = ts_mean::<20>(close);             // 20-bar rolling mean
+    ts_std::<20>(close) / (avg + 1e-12)         // coefficient of variation
+}
+
+#[module]
+fn rolling_suite(
+    close: Stream<f64, Bar1d>,
+    high: Stream<f64, Bar1d>,
+    low: Stream<f64, Bar1d>,
+) -> (Stream<f64, Bar1d>, Stream<f64, Bar1d>, Stream<f64, Bar1d>) {
+    let s  = ts_sum::<10>(close);       // rolling sum
+    let hi = ts_max::<10>(high);        // rolling max
+    let lo = ts_min::<10>(low);         // rolling min
+    (s, hi, lo)
+}
+
+#[module]
+fn ts_rank_demo(close: Stream<f64, Bar1d>) -> Stream<f64, Bar1d> {
+    // Where does today's close rank in the last 20 values? (0.0 to 1.0)
+    ts_rank::<20>(close)
+}
+
+// ============================================================
+// v0.2: Cross-domain rolling expansion
+// ============================================================
+
+#[module]
+fn window_expansion_demo(
+    x: Stream<f64, Trade>,
+    timer: Stream<(), Timer1s>,
+) -> (Stream<f64, Timer1s>, Stream<f64, Timer1s>) {
+    let avg = window_mean::<Timer1s>(x);    // tumbling mean over Timer1s window
+    let vol = window_std::<Timer1s>(x);     // tumbling std over Timer1s window
+    (avg, vol)
+}
+
+// ============================================================
+// v0.3: Comparison operators → Stream<bool, C>
+// ============================================================
+
+#[module]
+fn comparison_demo(
+    close: Stream<f64, Bar1d>,
+    volume: Stream<f64, Bar1d>,
+) -> Stream<f64, Bar1d> {
+    // Comparisons produce Stream<bool, C>
+    let up = close > lag::<1>(close);           // Stream<bool, Bar1d>
+    let high_vol = volume > ts_mean::<20>(volume);
+
+    // Boolean operators
+    let both = up & high_vol;       // logical AND → Stream<bool, Bar1d>
+    let either = up | high_vol;     // logical OR
+    let not_up = !up;               // logical NOT
+
+    // select(condition, if_true, if_false) — all same domain
+    let signal = select(both, close - lag::<1>(close), 0.0);
+    signal
+}
+
+// ============================================================
+// v0.3: Multi-input rolling primitives
+// ============================================================
+
+#[module]
+fn correlation_demo(
+    close: Stream<f64, Bar1d>,
+    volume: Stream<f64, Bar1d>,
+) -> Stream<f64, Bar1d> {
+    ts_corr::<20>(close, volume)    // 20-bar rolling Pearson correlation
+}
+
+#[module]
+fn covariance_demo(
+    x: Stream<f64, Bar1d>,
+    y: Stream<f64, Bar1d>,
+) -> Stream<f64, Bar1d> {
+    ts_cov::<20>(x, y)             // 20-bar rolling covariance
+}
+
+// ============================================================
+// v0.4+: Unary negation (depends on v0.2 literals)
+// ============================================================
+
+#[module]
+fn negation_demo(x: Stream<f64, Trade>) -> Stream<f64, Trade> {
+    -x                  // desugars to 0.0 - x (requires literal support)
+}
+
+#[module]
+fn neg_expression(x: Stream<f64, Trade>) -> Stream<f64, Trade> {
+    -(x - lag::<1>(x))  // negate a sub-expression
+}
+
+// ============================================================
+// v0.4+: .map() for scalar transforms (only method call in DSL)
+// ============================================================
+
+#[module]
+fn map_demo(x: Stream<f64, Trade>) -> Stream<f64, Trade> {
+    // .map applies a closure to each scalar value.
+    // The closure sees plain T, not Stream<T, C>.
+    // This is the ONLY method call syntax allowed in the DSL.
+    x.map(|v| v.clamp(-1.0, 1.0))
+}
+
+#[module]
+fn map_with_chain(close: Stream<f64, Trade>) -> Stream<f64, Trade> {
+    let ret = close / lag::<1>(close) - 1.0;
+    ret.map(|v| v.max(0.0))    // ReLU-like: keep positive returns only
+}
+
+// ============================================================
+// Runtime usage (v0.1, applies to all versions)
 // ============================================================
 
 fn main() {
     // --- Construction ---
-    let mut alpha = Alpha::new();
-    let mut composite = Composite::new();  // alpha is internal
-    let mut spread = BookSpread::new();    // custom name
+    let mut m = MultiOut::new();
 
-    // --- Event-by-event driving ---
-    //
-    // The framework does NOT manage event ordering.
-    // The user/scheduler dispatches events in application order.
-    // Each on::<C>() call = one atomic event on domain C.
-
-    // Trade event: price = 100.5
-    let (spread_val, ) = alpha.on::<Trade>(100.5);  // returns f64 (spread)
-    //   ↑ single Trade-domain export, Out = f64
-
-    // Book event: mid = 100.0
-    alpha.on::<Book>(100.0);
-    //   ↑ returns (), Book domain has no exports
-
-    // Timer1s tick
-    let windowed: f64 = alpha.on::<Timer1s>(());
-    //   ↑ returns f64 (windowed sum), resets window
-
-    // --- Cross-module: user only touches the outer module ---
-    let _result = composite.on::<Trade>(101.0);
-    composite.on::<Book>(100.5);
-    composite.on::<Timer1s>(());
-    // composite internally drives alpha for all three domains.
+    // --- Per-domain event driving via on::<C>() ---
+    let spread: f64 = m.on::<Trade>(100.5);         // single export
+    m.on::<Book>(100.0);                             // no export: ()
+    let windowed: f64 = m.on::<Timer1s>(());         // single export
 
     // --- Same-domain multi-input ---
-    let _s = spread.on::<Book>((99.9, 100.1));
-    //   ↑ BookSpread has two Book inputs: In = (f64, f64)
+    let mut s = BookSpread::new();
+    let _spread = s.on::<Book>((99.9, 100.1));       // In = (f64, f64)
 
-    // --- Typical event loop ---
-    let mut m = Alpha::new();
+    // --- Cross-module: user only touches the outer module ---
+    let mut o = Outer::new();
+    let _result = o.on::<Trade>(101.0);
+    o.on::<Book>(100.5);
+    o.on::<Timer1s>(());
 
-    // Simulated event stream
-    let events = vec![
-        ("trade", 100.0_f64),
-        ("book",   99.5),
-        ("trade", 101.0),
-        ("trade", 102.0),
-        ("book",  100.0),
-        ("timer",   0.0),  // value ignored for () input
-    ];
-
-    for (domain, value) in &events {
-        match *domain {
-            "trade" => {
-                let spread = m.on::<Trade>(*value);
-                println!("Trade → spread = {spread}");
-            }
-            "book" => {
-                m.on::<Book>(*value);
-            }
-            "timer" => {
-                let w = m.on::<Timer1s>(());
-                println!("Timer → windowed = {w}");
-            }
+    // --- Event loop pattern ---
+    let mut m = MultiOut::new();
+    for (domain, value) in events() {
+        match domain {
+            "trade"   => { let _ = m.on::<Trade>(value); }
+            "book"    => { m.on::<Book>(value); }
+            "timer1s" => { let _ = m.on::<Timer1s>(()); }
             _ => {}
         }
     }
+}
+
+fn events() -> Vec<(&'static str, f64)> {
+    vec![("trade", 100.0), ("book", 99.5), ("timer1s", 0.0)]
 }
