@@ -8,15 +8,15 @@ This document contains the current language-facing rules for chronoweave. It is 
 
 chronoweave modules are written as Rust free functions annotated with `#[module]`.
 
-Current v1 surface constraints:
+Current v0.1 surface constraints:
 
 - `fn` and `pub fn` are allowed.
-- Generic parameters are not supported in v1 module declarations.
+- Generic parameters are not supported in v0.1 module declarations.
 - Modules are free functions only.
 - A module may return either:
   - a single `Stream<T, C>`, or
   - a flat tuple of `Stream<..., ...>` values.
-- Nested tuple returns are not supported in v1.
+- Nested tuple returns are not supported in v0.1.
 
 The flat tuple return form is surface syntax for exporting multiple output ports. It does not imply a first-class tuple value in the core DSL semantics.
 
@@ -33,7 +33,7 @@ chronoweave keeps module calls and primitive calls surface-unified.
   - another visible `#[module]` module.
 - Ordinary Rust free function calls are rejected inside `#[module]`.
 - Closures are rejected inside `#[module]`.
-- Recursive module calls are rejected in v1.
+- Recursive module calls are rejected in v0.1.
 
 Primitive calls and module calls are both treated as DSL callables. The distinction is semantic and implementation-facing, not surface-syntactic.
 
@@ -65,7 +65,7 @@ Arithmetic operators are not resolved through this path lookup. They are surface
 
 ### 1.2.2 Cross-module callable resolution
 
-v1 supports calling one `#[module]` from inside another. Because Rust proc macros expand in isolation per item, the calling macro cannot inspect the callee's `#[module]` definition directly.
+v0.1 supports calling one `#[module]` from inside another. Because Rust proc macros expand in isolation per item, the calling macro cannot inspect the callee's `#[module]` definition directly.
 
 The resolution mechanism is:
 
@@ -95,11 +95,11 @@ Built-in primitives accept both const generics and type generics in turbofish sy
 
 The macro resolves this by maintaining a built-in primitive registry where each primitive declares the kind (const or type) of each generic parameter. When parsing a call, the macro looks up the callee in this registry and interprets turbofish arguments accordingly. The macro rejects `lag::<0>` as a surface-subset validation error because `N` must be positive.
 
-For calls to external modules, turbofish arguments are rejected in v1 because v1 module declarations do not support generic parameters. A surface-subset validation error is emitted if turbofish syntax appears on a non-primitive callee.
+For calls to external modules, turbofish arguments are rejected in v0.1 because v0.1 module declarations do not support generic parameters. A surface-subset validation error is emitted if turbofish syntax appears on a non-primitive callee.
 
 ### 1.3 Supported expression subset
 
-Current v1 surface is intentionally narrow:
+Current v0.1 surface is intentionally narrow:
 
 - parameter references
 - local `let` bindings
@@ -145,7 +145,7 @@ Current invariants:
 3. Every stream-valued result carries a domain set `D`.
 4. A module may expose multiple stream results by exporting multiple output ports.
 
-Current v1 restriction:
+Current v0.1 restriction:
 
 - `D` must be a singleton set containing exactly one atomic clock domain.
 
@@ -197,7 +197,7 @@ A domain set is a set of atomic clock domains associated with a stream-valued po
 
 - Domain-set equality is extensional: order does not matter, duplicates do not matter.
 - A domain set is always finite and non-empty.
-- In v1, domain sets are singleton-only.
+- In v0.1, domain sets are singleton-only.
 - Future versions may allow a stream-valued port to react on multiple atomic clock domains.
 - Even when multi-domain streams are added, callable interfaces are still described per atomic clock domain.
 
@@ -245,13 +245,13 @@ The current design assumes these invariants:
 
 ### 3.1 DAG-only
 
-The DSL graph is acyclic in v1. Explicit feedback paths are illegal unless a future cycle-breaking abstraction is introduced.
+The DSL graph is acyclic in v0.1. Explicit feedback paths are illegal unless a future cycle-breaking abstraction is introduced.
 
 ### 3.2 Stream outputs carry domain sets
 
 Each output port that represents a `Stream<T, D>` carries a domain set `D`.
 
-In v1, `D` is restricted to a singleton atomic-domain set.
+In v0.1, `D` is restricted to a singleton atomic-domain set.
 
 This does not imply that a callable or module as a whole has a single output domain or a single domain set.
 
@@ -298,7 +298,7 @@ Rust struct: `Lag<C, T, N>` where `C` is the domain, `T` is the value type, `N` 
 
 Runtime-facing contract:
 
-- `N` must be positive in v1; the macro rejects `N = 0` during surface-subset validation
+- `N` must be positive in v0.1; the macro rejects `N = 0` during surface-subset validation
 - the primitive maintains the previous `N` observed values of `x`
 - on each event in the input domain, it returns the value observed `N` activations earlier
 - before enough history exists, missing history slots are filled with `T::default()`
@@ -370,13 +370,13 @@ The current MVP explicitly excludes:
 - a standalone CLI or external compiler frontend
 - polished compiler-grade diagnostics
 
-Current v1 restriction for future compatibility:
+Current v0.1 restriction for future compatibility:
 
 - stream-valued ports must carry singleton domain sets only
 
 ## 6. Error Model
 
-v1 does not promise polished diagnostics, but it does require deterministic error ownership and source mapping.
+v0.1 does not promise polished diagnostics, but it does require deterministic error ownership and source mapping.
 
 ### 6.1 Stage ownership
 
@@ -402,7 +402,7 @@ The minimum error classes are:
   Unsupported constructs in `#[module]`, such as control flow, closures, method calls, nested destructuring, or non-path callees.
 
 - callable resolution errors
-  A call target is not a visible DSL callable, resolves to an ordinary Rust item, or forms forbidden recursion in v1.
+  A call target is not a visible DSL callable, resolves to an ordinary Rust item, or forms forbidden recursion in v0.1.
 
 - binding and arity errors
   A destructuring pattern or module return shape does not match the callable output arity.
@@ -411,13 +411,13 @@ The minimum error classes are:
   Primitive/operator type requirements are not satisfied.
 
 - domain errors
-  Domain constraints are violated, domain inference is not unique, or a v1 singleton-domain restriction is violated.
+  Domain constraints are violated, domain inference is not unique, or a v0.1 singleton-domain restriction is violated.
 
 - graph validation errors
   The constructed callable graph violates global invariants, most importantly DAG-only constraints.
 
 - lowering validation errors
-  A graph is semantically valid but cannot be lowered under current v1 implementation boundaries.
+  A graph is semantically valid but cannot be lowered under current v0.1 implementation boundaries.
 
 ### 6.3 Source-span guarantees
 
@@ -443,7 +443,7 @@ At minimum:
 
 ### 6.5 Non-goals
 
-v1 does not require:
+v0.1 does not require:
 
 - perfect rustc-grade wording
 - maximal multi-span explanation

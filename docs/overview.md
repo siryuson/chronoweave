@@ -79,13 +79,13 @@ This staged architecture is now deliberate rather than provisional. It is the ma
 ## Current Terminology
 
 - `Stream<T, D>`
-  A static DSL value representing a typed expression whose reactions are associated with domain set `D`. In v1, `D` is restricted to a singleton atomic-domain set.
+  A static DSL value representing a typed expression whose reactions are associated with domain set `D`. In v0.1, `D` is restricted to a singleton atomic-domain set.
 
 - Atomic clock domain
   A static type-level domain such as `Trade`, `Book`, or `Timer1s`.
 
 - Domain set
-  A set of atomic clock domains associated with a stream-valued port. v1 keeps this set to one atomic domain, but the architecture should not assume that restriction is permanent.
+  A set of atomic clock domains associated with a stream-valued port. v0.1 keeps this set to one atomic domain, but the architecture should not assume that restriction is permanent.
 
 - Callable
   A primitive operator or composite module that can be invoked inside `#[module]`. The user-facing syntax stays uniform even when the implementation kind differs.
@@ -108,11 +108,11 @@ This staged architecture is now deliberate rather than provisional. It is the ma
   Comparative notes from conceptually similar systems and the design principles chronoweave can borrow from them.
 
 - [docs/decisions.md](./decisions.md)
-  Closed architecture decisions and v1 scope exclusions.
+  Closed architecture decisions and v0.1 scope exclusions.
 
 ## Current Status
 
-chronoweave v1 core architecture is closed and ready for implementation.
+chronoweave v0.1 core architecture is closed and ready for implementation.
 
 The architecture is now intentionally moving toward a hierarchical callable graph:
 

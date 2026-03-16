@@ -1,6 +1,10 @@
 # Architecture Decisions
 
-This document records the closed design decisions for chronoweave v1. These are normative — implementation must follow them.
+This document records the closed design decisions for chronoweave. These are normative — implementation must follow them.
+
+## Versioning
+
+chronoweave follows semver starting from `0.x`. The `0.x` series is the development phase where the API may change. `v1.0` will be the first release with a reasonably complete feature set and stable API.
 
 ## Crate Structure
 
@@ -45,7 +49,7 @@ The macro pattern-matches `Stream<T, D>` at the token level to extract domain id
 
 ### Generic parameter resolution
 
-A built-in primitive registry declares each generic parameter as const or type. The macro looks up the callee to interpret turbofish arguments. Turbofish on module calls is rejected in v1.
+A built-in primitive registry declares each generic parameter as const or type. The macro looks up the callee to interpret turbofish arguments. Turbofish on module calls is rejected in v0.x.
 
 ### Primitive struct generics
 
@@ -70,9 +74,9 @@ Examples:
 
 Multi-input rolling primitives (e.g. `ts_corr::<20>(x, y)`) are allowed for common statistic operations. General-purpose multi-value combination via `map`/closures is deferred.
 
-## v1 Scope Exclusions
+## v0.1 Scope Exclusions
 
-The following are explicitly deferred beyond v1:
+The following are explicitly deferred beyond v0.1:
 
 - feedback loops
 - dynamic graph structure
@@ -87,24 +91,24 @@ The following are explicitly deferred beyond v1:
 
 - cross-sectional operators (`cs_rank`, `scale`, industry neutralization) — cross-sectional results should be injected as event streams from external systems, not computed inside the framework
 
-## v1.x Extension Roadmap
+## Extension Roadmap
 
-These features are designed for addition after the v1 core pipeline is stable, in this order:
+These features are designed for addition after the v0.1 core pipeline is stable, in this order:
 
-### v1.1: Expression and primitive expansion
+### v0.2: Expression and primitive expansion
 
 - **Scalar literals**: domain-free literals inferred from usage context (`close / lag::<1>(close) - 1.0`)
 - **Unary math primitives**: `abs`, `log`, `sign`, `pow` — stateless same-domain InlineExpr
 - **Same-domain rolling primitives**: `ts_sum`, `ts_mean`, `ts_std`, `ts_min`, `ts_max`, `ts_rank` — PrimitiveField with const generic window size
 - **Cross-domain rolling expansion**: `window_mean`, `window_std`, etc. following the existing `window_xxx::<To>` pattern
 
-### v1.2: Conditional logic
+### v0.3: Conditional logic
 
 - **Comparison operators**: `>`, `<`, `>=`, `<=`, `==`, `!=` producing `Stream<bool, C>` — same-domain InlineExpr
 - **`select(cond, a, b)` primitive**: conditional selection, same-domain, InlineExpr — all three inputs must share the same domain
 - **Multi-input rolling primitives**: `ts_corr::<N>(x, y)`, `ts_cov::<N>(x, y)` — PrimitiveField with multiple input ports
 
-### Future (post v1.x)
+### Future (toward v1.0)
 
 - `map`/closure support for general-purpose scalar transforms
 - `if`/`else` expression sugar desugaring to `select`

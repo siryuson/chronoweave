@@ -4,7 +4,7 @@ A high-performance, general-purpose event-driven computation framework for Rust.
 
 chronoweave lets you write multi-domain stream computations as ordinary Rust functions and compiles them into predictable, zero-overhead state machines with per-domain event handlers. While its initial use case is quantitative factor computation, the framework is designed to be domain-agnostic.
 
-The project is currently specification-first. The v1 architecture is documented and ready for implementation, but the library is not yet feature-complete or production-ready.
+The project is currently specification-first. The v0.1 architecture is documented and ready for implementation, but the library is not yet feature-complete or production-ready.
 
 ## Design Goals
 
@@ -52,9 +52,9 @@ The current design is built around these decisions:
 - [docs/compiler.md](./docs/compiler.md): compiler architecture, IR shape, and lowering model
 - [docs/references.md](./docs/references.md): comparable systems and borrowed design principles
 
-## v1 Boundaries
+## v0.1 Boundaries
 
-The current v1 explicitly excludes:
+The current v0.1 explicitly excludes:
 
 - feedback loops
 - conditional graph nodes
@@ -86,5 +86,5 @@ What remains future-oriented:
 
 ## Near-Term Work
 
-- implement the documented v1 core architecture
+- implement the documented v0.1 core architecture
 - expand examples and public-facing documentation

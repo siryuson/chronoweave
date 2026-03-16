@@ -77,7 +77,7 @@ Output ports may have compiler-internal stable names or ids, but user-facing syn
 
 Each output port should carry a stream shape whose domain component is a domain set.
 
-In v1:
+In v0.1:
 
 - every output-port domain set must be a singleton atomic-domain set
 
@@ -114,7 +114,7 @@ Required operations:
 Design rules:
 
 - `DomainSet` is the representation attached to every stream-valued port summary
-- v1 keeps the representation general but validates that every stream-valued port has `len() == 1`
+- v0.1 keeps the representation general but validates that every stream-valued port has `len() == 1`
 - future multi-domain support reuses the same representation rather than introducing a second kind of port-domain model
 - one logical port still carries one `DomainSet`; the compiler must not split the semantic port into separate per-domain ports in canonical IR
 
@@ -250,7 +250,7 @@ The macro maintains a built-in primitive registry where each primitive declares 
 
 When parsing a call, the macro looks up the callee in this registry and interprets turbofish arguments according to the declared parameter kinds.
 
-For calls to external modules, turbofish arguments are rejected in v1 because v1 module declarations do not support generic parameters.
+For calls to external modules, turbofish arguments are rejected in v0.1 because v0.1 module declarations do not support generic parameters.
 
 ### 3.1.6 Type handling
 
@@ -638,7 +638,7 @@ impl OutputOf<Book> for Alpha {
 }
 ```
 
-## 8. v1 Implementation Notes
+## 8. v0.1 Implementation Notes
 
 ### 8.1 Source spans and diagnostic attachment
 
@@ -650,7 +650,7 @@ Compiler stages own errors as follows:
 - binding validation owns output-arity mismatches in `let` and return forms
 - type/domain inference owns primitive/operator contract failures
 - graph validation owns DAG and semantic-structure violations
-- lowering validation owns remaining v1 implementation-boundary failures
+- lowering validation owns remaining v0.1 implementation-boundary failures
 
 Source provenance rules:
 
@@ -661,15 +661,15 @@ Source provenance rules:
 
 ### 8.2 Module-call preservation
 
-Module calls are preserved as first-class instance nodes. Generated code uses hierarchical `struct` composition (child module instances as fields). v1 does not inline or flatten child modules.
+Module calls are preserved as first-class instance nodes. Generated code uses hierarchical `struct` composition (child module instances as fields). v0.1 does not inline or flatten child modules.
 
 ### 8.3 Recursion detection
 
-Recursive module calls are forbidden in v1. The macro detects self-recursion by comparing the callee name against the current module name during expansion. Mutual recursion across modules is not detected by the macro; it will manifest as a rustc type-size error or infinite struct nesting.
+Recursive module calls are forbidden in v0.1. The macro detects self-recursion by comparing the callee name against the current module name during expansion. Mutual recursion across modules is not detected by the macro; it will manifest as a rustc type-size error or infinite struct nesting.
 
 ## 9. Future Open Questions
 
-These are v2+ concerns that do not block v1 implementation:
+These are v2+ concerns that do not block v0.1 implementation:
 
 - how future multi-domain ports project into per-atomic-domain interfaces without over-duplication
 - whether later optimization wants a second, more aggressive pruning pass after semantic liveness

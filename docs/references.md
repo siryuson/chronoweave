@@ -33,7 +33,7 @@ What chronoweave should borrow:
 What chronoweave should not borrow directly:
 
 - their dedicated syntax
-- their full synchronous language surface, including control constructs that chronoweave does not want in v1
+- their full synchronous language surface, including control constructs that chronoweave does not want in v0.1
 
 ## 2. Faust
 
@@ -116,7 +116,7 @@ The current chronoweave design can adopt these principles with relatively low ri
 2. Surface syntax should normalize progressively until only canonical callable forms remain.
 3. Parent modules should consume child callable summaries, not child internals.
 4. Domain behavior should be described per atomic domain through direct callable interfaces.
-5. Semantic IR and lowering IR should stay separate, even if v1 code generation is simple.
+5. Semantic IR and lowering IR should stay separate, even if v0.1 code generation is simple.
 6. Primitive resolution should be declaration-driven so built-ins and user-defined primitives can fit one model.
 
 ## Source Links
