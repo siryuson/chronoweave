@@ -1,0 +1,13 @@
+# Build
+/target/
+
+# Dotfile directories at repo root (IDE, planning, tooling)
+/.[!.]*/
+
+# Editor swap files
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
