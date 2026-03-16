@@ -55,18 +55,58 @@ Domain parameters come first, then value type, then const generics:
 - `Hold<From, To, T>`
 - `WindowSum<From, To, T>`
 
+### Primitive naming conventions
+
+Same-domain and cross-domain rolling primitives use distinct name families:
+
+- Same-domain rolling: `ts_xxx::<N>(x)` — const generic `N` for window size, output domain = input domain
+- Cross-domain tumbling: `window_xxx::<To>(x)` — type generic `To` for target domain, output domain = `To`
+
+Examples:
+
+- `ts_sum::<20>(close)` — same-domain rolling sum over 20 events
+- `ts_mean::<20>(close)` — same-domain rolling mean
+- `window_sum::<Timer1s>(z)` — cross-domain tumbling sum triggered by `Timer1s`
+
+Multi-input rolling primitives (e.g. `ts_corr::<20>(x, y)`) are allowed for common statistic operations. General-purpose multi-value combination via `map`/closures is deferred.
+
 ## v1 Scope Exclusions
 
 The following are explicitly deferred beyond v1:
 
 - feedback loops
-- conditional branch graph nodes
 - dynamic graph structure
 - runtime domain selection
 - `return` statements (only tail expressions)
-- unary negation (`-x`)
-- literal constants in expressions
 - non-`Stream<T, D>` parameters
 - user-defined primitive declarations (`#[primitive]`)
 - method calls and `.map`-style scalar lifting
 - polished compiler-grade diagnostics
+
+## Permanent Scope Exclusions
+
+- cross-sectional operators (`cs_rank`, `scale`, industry neutralization) — cross-sectional results should be injected as event streams from external systems, not computed inside the framework
+
+## v1.x Extension Roadmap
+
+These features are designed for addition after the v1 core pipeline is stable, in this order:
+
+### v1.1: Expression and primitive expansion
+
+- **Scalar literals**: domain-free literals inferred from usage context (`close / lag::<1>(close) - 1.0`)
+- **Unary math primitives**: `abs`, `log`, `sign`, `pow` — stateless same-domain InlineExpr
+- **Same-domain rolling primitives**: `ts_sum`, `ts_mean`, `ts_std`, `ts_min`, `ts_max`, `ts_rank` — PrimitiveField with const generic window size
+- **Cross-domain rolling expansion**: `window_mean`, `window_std`, etc. following the existing `window_xxx::<To>` pattern
+
+### v1.2: Conditional logic
+
+- **Comparison operators**: `>`, `<`, `>=`, `<=`, `==`, `!=` producing `Stream<bool, C>` — same-domain InlineExpr
+- **`select(cond, a, b)` primitive**: conditional selection, same-domain, InlineExpr — all three inputs must share the same domain
+- **Multi-input rolling primitives**: `ts_corr::<N>(x, y)`, `ts_cov::<N>(x, y)` — PrimitiveField with multiple input ports
+
+### Future (post v1.x)
+
+- `map`/closure support for general-purpose scalar transforms
+- `if`/`else` expression sugar desugaring to `select`
+- unary negation (`-x`)
+- literal constants beyond numeric (e.g. boolean literals for `select`)
