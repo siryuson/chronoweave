@@ -118,29 +118,51 @@ These features are designed for addition after the v0.1 core pipeline is stable,
 
 - **Scalar literals**: domain-free literals inferred from usage context (`close / lag::<1>(close) - 1.0`)
 - **Unary negation**: `-x` desugars to `0.0 - x` (depends on literal support)
-- **Unary math primitives**: `abs`, `log`, `sign` — stateless same-domain InlineExpr
-- **`pow(x, y)`**: dual-input same-domain operator, second arg can be literal or stream
-- **Same-domain rolling primitives**: `ts_sum`, `ts_mean`, `ts_std`, `ts_min`, `ts_max`, `ts_rank` — PrimitiveField with const generic window size
-- **Cross-domain rolling expansion**: `window_mean`, `window_std`, etc. following the existing `window_xxx::<To>` pattern
+- **Type casting**: `stream as Type` syntax — `up as f64` converts `Stream<bool, C>` to `Stream<f64, C>`, `volume as f64` converts `Stream<u64, C>` to `Stream<f64, C>`. InlineExpr, generates `value as Type`.
+- **Unary math primitives**: `abs`, `log`, `sign`, `sqrt`, `floor`, `ceil` — stateless same-domain InlineExpr
+- **Binary math**: `pow(x, y)` dual-input operator, `min(x, y)`, `max(x, y)` pointwise (NOT rolling)
+- **Convenience aliases** (macro-expanded): `delta::<N>(x)` → `x - lag::<N>(x)`, `returns::<N>(x)` → `(x - lag::<N>(x)) / lag::<N>(x)`
+- **Same-domain rolling**: `ts_sum`, `ts_mean`, `ts_std`, `ts_min`, `ts_max`, `ts_rank`, `ts_product` — PrimitiveField with const generic window size
+- **Decay-weighted**: `ema::<N>(x)` (alpha = 2/(1+N)), `ts_decay_linear::<N>(x)` (linearly weighted MA)
+- **Rolling position**: `ts_argmax::<N>(x)`, `ts_argmin::<N>(x)` — returns position of extremum
+- **Cumulative**: `cum_sum(x)`, `cum_prod(x)`, `cum_min(x)`, `cum_max(x)` — unbounded running aggregates
+- **Cross-domain expansion**: `window_mean`, `window_std`, etc. following the existing `window_xxx::<To>` pattern
 
-### v0.3: Conditional logic
+### v0.3: Conditional logic and NaN handling
 
 - **Comparison operators**: `>`, `<`, `>=`, `<=`, `==`, `!=` producing `Stream<bool, C>` — same-domain InlineExpr
 - **Boolean operators**: `&` (AND), `|` (OR), `!` (NOT) on `Stream<bool, C>` — same-domain InlineExpr
+- **Boolean function aliases**: `and(a, b)`, `or(a, b)`, `not(a)` as alternatives to `&`, `|`, `!` to avoid operator-precedence traps (see design decisions below)
 - **`select(cond, a, b)` primitive**: pointwise conditional selection — all three inputs must share the same domain, both branches are always evaluated (no short-circuit, no `if/else` sugar — this is a value multiplexer, not control flow)
-- **Multi-input rolling primitives**: `ts_corr::<N>(x, y)`, `ts_cov::<N>(x, y)` — PrimitiveField with multiple input ports
+- **Multi-input rolling**: `ts_corr::<N>(x, y)`, `ts_cov::<N>(x, y)` — PrimitiveField with multiple input ports
+- **Multi-output rolling**: `ts_regression::<N>(y, x)` → `(slope, intercept, residual)`
+- **NaN handling**: `fills(x)` (forward-fill), `is_nan(x)` → `Stream<bool, C>`, `coalesce(x, y)` (if x is NaN then y)
+- **Higher moments**: `ts_skewness::<N>(x)`, `ts_kurtosis::<N>(x)` (lower priority)
 
-### v0.4+: Scalar transforms and stream binding
+### v0.4+: Closures and stream binding
 
-- **`zip(a, b, ...)`**: binds multiple same-domain streams into a tuple stream. `zip(a, b)` → `Stream<(T1, T2), C>`. Tuple streams can flow into any primitive that satisfies trait bounds (e.g. `lag::<3>(zip(a, b))` works if `(T1, T2): Default + Clone`).
-- **`map(stream, |v| expr)`**: applies a Rust closure to each scalar value. Always takes a single stream input (use `zip` first for multi-input). The closure sees plain `T` (or `(T1, T2)` for tuple streams), not `Stream<T, C>`.
-- **Combined pattern**: `map(zip(bid, ask), |(b, a)| (b + a) / 2.0)` — zip binds, map transforms.
-- **No method-call syntax in the DSL**. `map` and `zip` are both function calls, consistent with all other primitives.
+- **`zip(a, b, ...)`**: binds multiple same-domain streams into a tuple stream. `zip(a, b)` → `Stream<(T1, T2), C>`. Tuple streams can flow into any primitive that satisfies trait bounds.
+- **`map(stream, |v| expr)`**: applies a Rust closure to each scalar value. Always single stream input (use `zip` first for multi-input). The closure body is **opaque Rust** — the macro does not parse it; any valid Rust expression including method calls is allowed inside.
+- **`scan(x, init, |acc, val| expr)`**: general fold/accumulation. Same-domain, PrimitiveField. The closure body is also opaque Rust.
+- **Closure availability**: closures are allowed ONLY as arguments to primitives that explicitly accept them (`map`, `scan`, and future extensions). Closures are NOT allowed as standalone DSL expressions.
+- **`trace(x, "label")`**: debug observation — identity passthrough with side-effect log.
 
 ### Design decisions for future syntax
 
 - **No `if/else` expression sugar**: following Faust and Halide, conditional selection uses `select()` only. `if/else` implies control flow (one branch not evaluated), which is misleading in a dataflow graph where both branches always exist and execute.
-- **Boolean operators use `&` `|` `!`**, not `&&` `||`. `&&`/`||` imply short-circuit evaluation, which does not exist in stream computation.
+- **Boolean operator precedence trap**: in Rust, `&` and `|` have lower precedence than comparison operators. `a > b & c > d` parses as `a > (b & c) > d`, which is wrong. Users must parenthesize: `(a > b) & (c > d)`. The function aliases `and()`, `or()`, `not()` avoid this trap entirely.
 - **`pow` is a dual-input operator**, not a const-generic primitive. `pow(x, 2.0)` and `pow(x, y)` both work.
-- **`zip` + `map` separation**: `zip` is pure binding (many → one tuple stream), `map` is pure scalar transform (one stream → one stream). Together they handle all multi-input transform cases. No method calls needed.
+- **`zip` + `map` separation**: `zip` is pure binding (many → one tuple stream), `map` is pure scalar transform (one stream → one stream). Together they handle all multi-input transform cases.
 - **No method-call syntax at all**. All DSL operations use function-call syntax to keep the callable model uniform.
+- **`as` for type casting**: `stream as Type` is InlineExpr. Works for bool→numeric, integer→float, and other Rust `as` conversions.
+- **Duplicate inline primitive calls are deduplicated**: the compiler performs CSE (common subexpression elimination) — same callee with same inputs produces one shared instance.
+
+### Semantic precision for rolling primitives
+
+- **NaN propagation**: NaN propagates by default. Any input containing NaN produces NaN output in rolling aggregates. Users handle NaN explicitly with `fills`/`coalesce`.
+- **`ts_std`**: uses **sample standard deviation** (divide by N-1), consistent with pandas default.
+- **`ts_rank`**: returns the **fractional rank** of the current value — the proportion of window values strictly less than the current value. Ties use average rank. Output in [0, 1].
+- **`ema` warmup**: the first output is initialized to the first input value (standard TA-Lib convention), not `T::default()`.
+- **`window_mean`/`window_std` with zero accumulated events**: returns `NaN` (division by zero). Users handle with `coalesce`.
+- **`window_sum` with zero accumulated events**: returns `T::default()` (0.0 for f64) — sum of empty set is zero.
+- **`cum_sum`/`cum_prod` precision**: these accumulate without bound. `f64` will lose precision for very large sums. Users should prefer windowed variants for long-running streams.
