@@ -107,6 +107,9 @@ This staged architecture is now deliberate rather than provisional. It is the ma
 - [docs/references.md](./references.md)
   Comparative notes from conceptually similar systems and the design principles chronoweave can borrow from them.
 
+- [docs/decisions.md](./decisions.md)
+  Closed architecture decisions and v1 scope exclusions.
+
 ## Current Status
 
 chronoweave v1 core architecture is closed and ready for implementation.
