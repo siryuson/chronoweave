@@ -25,10 +25,13 @@ Current v0.1 surface constraints:
 - `fn` and `pub fn` are allowed.
 - Generic parameters are not supported in v0.1 module declarations.
 - Modules are free functions only.
+- Parameters may be `Stream<T, D>` (stream) or any other type (scalar). The macro distinguishes them by type syntax.
 - A module may return either:
   - a single `Stream<T, C>`, or
   - a flat tuple of `Stream<..., ...>` values.
 - Nested tuple returns are not supported in v0.1.
+
+Stream parameters are passed via `on::<C>(input)` at runtime. Scalar parameters are stored in the generated struct and passed via `new(...)` at construction time. In the DSL body, scalar parameters behave like domain-free values — they adopt the domain of their usage context.
 
 The flat tuple return form is surface syntax for exporting multiple output ports. It does not imply a first-class tuple value in the core DSL semantics.
 
@@ -135,7 +138,6 @@ The following are currently out of scope:
 - mutable pattern bindings inside destructuring
 - struct destructuring
 - `.map`-style scalar lifting
-- non-`Stream<T, D>` parameters
 - user-defined primitive declarations (`#[primitive]` is deferred to v2)
 
 Multi-output binding is also intentionally narrow:

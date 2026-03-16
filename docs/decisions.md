@@ -59,7 +59,27 @@ Domain parameters come first, then value type, then const generics:
 - `Hold<From, To, T>`
 - `WindowSum<From, To, T>`
 
-### Primitive naming conventions
+### Scalar parameters
+
+Module parameters may be either `Stream<T, D>` (stream) or any other type (scalar). The macro distinguishes them by pattern-matching the type syntax.
+
+- Stream parameters participate in domain analysis and are passed via `on::<C>(input)` at runtime.
+- Scalar parameters are stored as fields in the generated struct and passed via `new(...)` at construction time.
+- In the DSL body, scalar parameters behave like domain-free values (same as literals) — they adopt the domain of their usage context.
+- When a module calls a child module, scalar arguments are forwarded to the child's `new()`, not to `on()`.
+
+```rust
+#[module]
+fn custom_ema(x: Stream<f64, Trade>, decay: f64) -> Stream<f64, Trade> {
+    scan(x, 0.0, |acc, val| decay * acc + (1.0 - decay) * val)
+}
+
+// → struct CustomEma { decay: f64, scan_0: ... }
+// → CustomEma::new(decay: f64)
+// → ema.on::<Trade>(100.5)  // decay not passed here
+```
+
+## Primitive naming conventions
 
 Same-domain and cross-domain rolling primitives use distinct name families:
 
@@ -82,7 +102,6 @@ The following are explicitly deferred beyond v0.1:
 - dynamic graph structure
 - runtime domain selection
 - `return` statements (only tail expressions)
-- non-`Stream<T, D>` parameters
 - user-defined primitive declarations (`#[primitive]`)
 - method calls and `.map`-style scalar lifting
 - polished compiler-grade diagnostics

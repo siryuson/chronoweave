@@ -2,14 +2,14 @@
 // chronoweave — complete syntax surface reference
 // ============================================================
 //
-// This file shows ALL planned user-facing syntax across versions.
+// This file shows ALL planned user-facing syntax.
 // Each section is marked with its target version.
 // This is a design-time reference, not compilable.
 
 use chronoweave::*;
 
 // ============================================================
-// Domain types (v0.1)
+// Domain types — user-defined ZSTs
 // ============================================================
 
 struct Trade;
@@ -18,22 +18,35 @@ struct Timer1s;
 struct Bar1d;
 
 // ============================================================
-// Module declaration (v0.1)
+// 1. MODULE DECLARATION
 // ============================================================
 
-// Basic form: struct name = PascalCase of fn name
+// Basic: struct name = PascalCase of fn name
 #[module]
 fn simple(x: Stream<f64, Trade>) -> Stream<f64, Trade> {
     lag::<1>(x)
 }
-// → struct Simple
+// → struct Simple, Simple::new()
 
 // Explicit struct name
 #[module(name = "TickReturn")]
 fn tick_ret(close: Stream<f64, Trade>) -> Stream<f64, Trade> {
     close - lag::<1>(close)
 }
-// → struct TickReturn
+// → struct TickReturn, TickReturn::new()
+
+// Mixed stream + scalar parameters
+#[module]
+fn scaled_lag(
+    x: Stream<f64, Trade>,   // stream → passed via on::<Trade>()
+    factor: f64,              // scalar → stored in struct, passed via new()
+    window: usize,            // scalar → stored in struct, passed via new()
+) -> Stream<f64, Trade> {
+    lag::<3>(x) * factor      // factor behaves like domain-free literal
+}
+// → struct ScaledLag { factor: f64, window: usize, lag_0: ... }
+// → ScaledLag::new(factor: f64, window: usize)
+// → scaled_lag.on::<Trade>(100.5)
 
 // Multi-output
 #[module]
@@ -50,36 +63,7 @@ fn multi_out(
 }
 
 // ============================================================
-// Primitive calls — v0.1 built-ins
-// ============================================================
-
-#[module]
-fn v01_primitives(
-    trade: Stream<f64, Trade>,
-    book: Stream<f64, Book>,
-    timer: Stream<(), Timer1s>,
-) -> (Stream<f64, Trade>, Stream<f64, Timer1s>) {
-    let a = lag::<5>(trade);            // same-domain delay, const generic N
-    let b = hold::<Trade>(book);        // cross-domain hold, type generic To
-    let c = window_sum::<Timer1s>(a);   // cross-domain tumbling sum, type generic To
-
-    // Arithmetic: binary only in v0.1
-    let d = a + b;
-    let e = a - b;
-    let f = a * b;
-    let g = a / b;
-
-    // Parenthesized sub-expressions
-    let h = (a + b) * (a - b);
-
-    // Stream reuse: same binding used multiple times
-    let i = trade + trade;  // valid: stream is a graph node reference, not consumed
-
-    (h, c)
-}
-
-// ============================================================
-// Let bindings and destructuring (v0.1)
+// 2. LET BINDINGS AND DESTRUCTURING
 // ============================================================
 
 #[module]
@@ -88,20 +72,14 @@ fn bindings_demo(
     b: Stream<f64, Book>,
     timer: Stream<(), Timer1s>,
 ) -> Stream<f64, Trade> {
-    // Simple let
     let x = lag::<3>(t);
-
-    // Tuple destructuring from multi-output module
-    let (spread, _windowed) = multi_out(t, b, timer);
-
-    // Unused binding with _ prefix (liveness pruning applies)
-    let _unused = lag::<1>(t);
-
+    let (spread, _windowed) = multi_out(t, b, timer); // tuple destructuring
+    let _unused = lag::<1>(t); // unused → liveness pruning
     spread + x
 }
 
 // ============================================================
-// Cross-module composition (v0.1)
+// 3. CROSS-MODULE COMPOSITION
 // ============================================================
 
 #[module]
@@ -110,26 +88,36 @@ fn outer(
     b: Stream<f64, Book>,
     timer: Stream<(), Timer1s>,
 ) -> Stream<f64, Trade> {
-    // Call another #[module]; alpha is fully encapsulated
-    let (spread, _w) = multi_out(t, b, timer);
-    spread + t
+    let (spread, _w) = multi_out(t, b, timer); // child fully encapsulated
+    spread + t // stream reuse: t used both in multi_out and here
 }
 
 // ============================================================
-// v0.2: Scalar literals
+// 4. ARITHMETIC — binary operators
+// ============================================================
+
+#[module]
+fn arithmetic_demo(a: Stream<f64, Trade>, b: Stream<f64, Trade>) -> Stream<f64, Trade> {
+    let sum  = a + b;
+    let diff = a - b;
+    let prod = a * b;
+    let quot = a / b;
+    let nested = (a + b) * (a - b); // parenthesized sub-expressions
+    let reuse = a + a; // stream reuse is always valid
+    nested
+}
+
+// ============================================================
+// 5. SCALAR LITERALS — domain-free, inferred from context
 // ============================================================
 
 #[module]
 fn normalized_return(close: Stream<f64, Trade>) -> Stream<f64, Trade> {
-    // Literals are domain-free; domain inferred from context
-    close / lag::<1>(close) - 1.0
+    close / lag::<1>(close) - 1.0 // 1.0 adopts Trade domain
 }
 
 #[module]
-fn weighted_combo(
-    a: Stream<f64, Trade>,
-    b: Stream<f64, Trade>,
-) -> Stream<f64, Trade> {
+fn weighted(a: Stream<f64, Trade>, b: Stream<f64, Trade>) -> Stream<f64, Trade> {
     a * 0.7 + b * 0.3
 }
 
@@ -139,37 +127,92 @@ fn with_epsilon(x: Stream<f64, Trade>) -> Stream<f64, Trade> {
 }
 
 // ============================================================
-// v0.2: Unary math primitives
+// 6. UNARY NEGATION — desugars to 0.0 - x
 // ============================================================
 
 #[module]
-fn unary_demo(x: Stream<f64, Trade>) -> Stream<f64, Trade> {
-    abs(x)              // |x|, InlineExpr
+fn negate(x: Stream<f64, Trade>) -> Stream<f64, Trade> {
+    -x // → 0.0 - x
+}
+
+#[module]
+fn negate_expr(x: Stream<f64, Trade>) -> Stream<f64, Trade> {
+    -(x - lag::<1>(x)) // → 0.0 - (x - lag::<1>(x))
+}
+
+// ============================================================
+// 7. PRIMITIVES — v0.1 built-ins
+// ============================================================
+
+#[module]
+fn v01_builtins(
+    trade: Stream<f64, Trade>,
+    book: Stream<f64, Book>,
+    timer: Stream<(), Timer1s>,
+) -> (Stream<f64, Trade>, Stream<f64, Timer1s>) {
+    let a = lag::<5>(trade);              // same-domain delay
+    let b = hold::<Trade>(book);          // cross-domain latest-value hold
+    let c = window_sum::<Timer1s>(a);     // cross-domain tumbling sum
+    (a + b, c)
+}
+
+// ============================================================
+// 8. UNARY MATH PRIMITIVES — stateless same-domain InlineExpr
+// ============================================================
+
+#[module]
+fn unary_math(x: Stream<f64, Trade>) -> Stream<f64, Trade> {
+    abs(x)       // |x|
 }
 
 #[module]
 fn log_return(close: Stream<f64, Trade>) -> Stream<f64, Trade> {
-    log(close / lag::<1>(close))   // ln(close/prev)
+    log(close / lag::<1>(close))  // ln(close/prev)
 }
 
 #[module]
-fn sign_demo(x: Stream<f64, Trade>) -> Stream<f64, Trade> {
-    sign(x)             // -1.0, 0.0, or 1.0
-}
-
-#[module]
-fn power_demo(x: Stream<f64, Trade>) -> Stream<f64, Trade> {
-    pow(x, 2.0)         // x^2, second arg is literal
+fn misc_math(x: Stream<f64, Trade>) -> Stream<f64, Trade> {
+    let s = sign(x);       // -1.0, 0.0, or 1.0
+    let r = sqrt(abs(x));  // √|x|
+    let f = floor(x);      // ⌊x⌋
+    let c = ceil(x);       // ⌈x⌉
+    s + r + f + c
 }
 
 // ============================================================
-// v0.2: Same-domain rolling primitives
+// 9. BINARY MATH — dual-input same-domain operators
 // ============================================================
 
 #[module]
-fn rolling_demo(close: Stream<f64, Bar1d>) -> Stream<f64, Bar1d> {
-    let avg = ts_mean::<20>(close);             // 20-bar rolling mean
-    ts_std::<20>(close) / (avg + 1e-12)         // coefficient of variation
+fn binary_math(x: Stream<f64, Trade>, y: Stream<f64, Trade>) -> Stream<f64, Trade> {
+    let p = pow(x, 2.0);     // x^2, literal as second arg
+    let q = pow(x, y);       // x^y, both streams
+    let lo = min(x, y);      // pointwise min (NOT rolling)
+    let hi = max(x, y);      // pointwise max (NOT rolling)
+    lo + hi
+}
+
+// ============================================================
+// 10. CONVENIENCE ALIASES — macro-expanded to lag + arithmetic
+// ============================================================
+
+#[module]
+fn aliases(close: Stream<f64, Trade>) -> Stream<f64, Trade> {
+    let d  = delta::<5>(close);     // → close - lag::<5>(close)
+    let r  = returns::<1>(close);   // → (close - lag::<1>(close)) / lag::<1>(close)
+    d + r
+}
+
+// ============================================================
+// 11. SAME-DOMAIN ROLLING PRIMITIVES — ts_xxx::<N>(x)
+//     PrimitiveField, const generic window size
+// ============================================================
+
+#[module]
+fn rolling_basics(close: Stream<f64, Bar1d>) -> Stream<f64, Bar1d> {
+    let avg = ts_mean::<20>(close);
+    let vol = ts_std::<20>(close);
+    vol / (avg + 1e-12) // coefficient of variation
 }
 
 #[module]
@@ -178,97 +221,179 @@ fn rolling_suite(
     high: Stream<f64, Bar1d>,
     low: Stream<f64, Bar1d>,
 ) -> (Stream<f64, Bar1d>, Stream<f64, Bar1d>, Stream<f64, Bar1d>) {
-    let s  = ts_sum::<10>(close);       // rolling sum
-    let hi = ts_max::<10>(high);        // rolling max
-    let lo = ts_min::<10>(low);         // rolling min
+    let s  = ts_sum::<10>(close);
+    let hi = ts_max::<10>(high);
+    let lo = ts_min::<10>(low);
     (s, hi, lo)
 }
 
 #[module]
-fn ts_rank_demo(close: Stream<f64, Bar1d>) -> Stream<f64, Bar1d> {
-    // Where does today's close rank in the last 20 values? (0.0 to 1.0)
-    ts_rank::<20>(close)
+fn rolling_rank(close: Stream<f64, Bar1d>) -> Stream<f64, Bar1d> {
+    ts_rank::<20>(close) // fractional rank in [0, 1]
+}
+
+#[module]
+fn rolling_product(ret: Stream<f64, Bar1d>) -> Stream<f64, Bar1d> {
+    ts_product::<20>(ret) // rolling product (compounding)
 }
 
 // ============================================================
-// v0.2: Cross-domain rolling expansion
+// 12. EMA AND DECAY-WEIGHTED AVERAGES
 // ============================================================
 
 #[module]
-fn window_expansion_demo(
+fn ema_demo(close: Stream<f64, Bar1d>) -> Stream<f64, Bar1d> {
+    ema::<20>(close) // alpha = 2/(1+20), exponential moving average
+}
+
+#[module]
+fn decay_linear(close: Stream<f64, Bar1d>) -> Stream<f64, Bar1d> {
+    ts_decay_linear::<10>(close) // weights [10,9,...,1] normalized
+}
+
+#[module]
+fn macd_like(close: Stream<f64, Bar1d>) -> Stream<f64, Bar1d> {
+    ema::<12>(close) - ema::<26>(close) // MACD line
+}
+
+// ============================================================
+// 13. ROLLING ARGMIN / ARGMAX — position of extremum in window
+// ============================================================
+
+#[module]
+fn argmax_demo(close: Stream<f64, Bar1d>) -> Stream<f64, Bar1d> {
+    // "how many bars since the 10-bar high?"
+    // returns integer-valued f64 in [0, N-1]
+    ts_argmax::<10>(close)
+}
+
+// ============================================================
+// 14. CUMULATIVE / RUNNING AGGREGATES — no window, grows forever
+// ============================================================
+
+#[module]
+fn cumulative_demo(x: Stream<f64, Trade>) -> Stream<f64, Trade> {
+    let total = cum_sum(x);      // running sum from start
+    let product = cum_prod(x);   // running product
+    let lo = cum_min(x);         // running min
+    let hi = cum_max(x);         // running max
+    total
+}
+
+// ============================================================
+// 15. CROSS-DOMAIN ROLLING EXPANSION — window_xxx::<To>(x)
+// ============================================================
+
+#[module]
+fn window_expansion(
     x: Stream<f64, Trade>,
     timer: Stream<(), Timer1s>,
 ) -> (Stream<f64, Timer1s>, Stream<f64, Timer1s>) {
-    let avg = window_mean::<Timer1s>(x);    // tumbling mean over Timer1s window
-    let vol = window_std::<Timer1s>(x);     // tumbling std over Timer1s window
+    let avg = window_mean::<Timer1s>(x);
+    let vol = window_std::<Timer1s>(x);
     (avg, vol)
 }
 
 // ============================================================
-// v0.3: Comparison operators → Stream<bool, C>
+// 16. COMPARISON OPERATORS → Stream<bool, C>
 // ============================================================
 
 #[module]
-fn comparison_demo(
-    close: Stream<f64, Bar1d>,
-    volume: Stream<f64, Bar1d>,
-) -> Stream<f64, Bar1d> {
-    // Comparisons produce Stream<bool, C>
-    let up = close > lag::<1>(close);           // Stream<bool, Bar1d>
-    let high_vol = volume > ts_mean::<20>(volume);
-
-    // Boolean operators
-    let both = up & high_vol;       // logical AND → Stream<bool, Bar1d>
-    let either = up | high_vol;     // logical OR
-    let not_up = !up;               // logical NOT
-
-    // select(condition, if_true, if_false) — all same domain
-    let signal = select(both, close - lag::<1>(close), 0.0);
-    signal
+fn comparison_demo(close: Stream<f64, Bar1d>) -> Stream<f64, Bar1d> {
+    let up       = close > lag::<1>(close);          // Stream<bool, Bar1d>
+    let big_move  = delta::<1>(close) > 0.01;        // vs literal
+    let at_high  = close >= ts_max::<20>(close);     // == >= <= < > !=
+    select(up, close, lag::<1>(close))
 }
 
 // ============================================================
-// v0.3: Multi-input rolling primitives
+// 17. BOOLEAN OPERATORS — & | ! on Stream<bool, C>
 // ============================================================
 
 #[module]
-fn correlation_demo(
+fn boolean_demo(
     close: Stream<f64, Bar1d>,
     volume: Stream<f64, Bar1d>,
 ) -> Stream<f64, Bar1d> {
-    ts_corr::<20>(close, volume)    // 20-bar rolling Pearson correlation
+    let up = close > lag::<1>(close);
+    let hv = volume > ts_mean::<20>(volume);
+    let both   = up & hv;    // AND
+    let either = up | hv;    // OR
+    let not_up = !up;        // NOT
+    select(both, volume, 0.0)
 }
 
+// ============================================================
+// 18. SELECT — pointwise conditional (NOT control flow)
+//     Both branches always evaluate. No short-circuit.
+// ============================================================
+
 #[module]
-fn covariance_demo(
-    x: Stream<f64, Bar1d>,
+fn select_demo(
+    close: Stream<f64, Bar1d>,
+    volume: Stream<f64, Bar1d>,
+) -> Stream<f64, Bar1d> {
+    let ret = delta::<1>(close);
+    select(ret > 0.0, volume, -volume) // mux, not if/else
+}
+
+// ============================================================
+// 19. MULTI-INPUT ROLLING — ts_corr, ts_cov
+// ============================================================
+
+#[module]
+fn multi_input_rolling(
+    close: Stream<f64, Bar1d>,
+    volume: Stream<f64, Bar1d>,
+) -> (Stream<f64, Bar1d>, Stream<f64, Bar1d>) {
+    let corr = ts_corr::<20>(close, volume);
+    let cov  = ts_cov::<20>(close, volume);
+    (corr, cov)
+}
+
+// ============================================================
+// 20. ROLLING REGRESSION — multi-output
+// ============================================================
+
+#[module]
+fn regression_demo(
     y: Stream<f64, Bar1d>,
-) -> Stream<f64, Bar1d> {
-    ts_cov::<20>(x, y)             // 20-bar rolling covariance
+    x: Stream<f64, Bar1d>,
+) -> (Stream<f64, Bar1d>, Stream<f64, Bar1d>, Stream<f64, Bar1d>) {
+    // returns (slope, intercept, residual)
+    ts_regression::<20>(y, x)
 }
 
 // ============================================================
-// v0.4+: Unary negation (depends on v0.2 literals)
+// 21. NAN HANDLING — NaN propagates by default
 // ============================================================
 
 #[module]
-fn negation_demo(x: Stream<f64, Trade>) -> Stream<f64, Trade> {
-    -x                  // desugars to 0.0 - x (requires literal support)
+fn nan_demo(x: Stream<f64, Trade>) -> Stream<f64, Trade> {
+    let clean = fills(x);              // forward-fill NaN
+    let mask  = is_nan(x);             // Stream<bool, Trade>
+    let safe  = coalesce(x, 0.0);      // if NaN then 0.0 else x
+    let guarded = select(mask, 0.0, x); // equivalent to coalesce
+    clean
+}
+
+// ============================================================
+// 22. ZIP + MAP — stream binding and scalar transform
+// ============================================================
+
+#[module]
+fn zip_map_demo(bid: Stream<f64, Book>, ask: Stream<f64, Book>) -> Stream<f64, Book> {
+    map(zip(bid, ask), |(b, a)| (b + a) / 2.0) // mid price
 }
 
 #[module]
-fn neg_expression(x: Stream<f64, Trade>) -> Stream<f64, Trade> {
-    -(x - lag::<1>(x))  // negate a sub-expression
+fn tuple_through_primitive(
+    bid: Stream<f64, Book>,
+    ask: Stream<f64, Book>,
+) -> Stream<f64, Book> {
+    let delayed = lag::<3>(zip(bid, ask));        // Stream<(f64, f64), Book>
+    map(delayed, |(b, a)| a - b)                  // lagged spread
 }
-
-// ============================================================
-// v0.4+: zip (multi-stream binding) + map (scalar transform)
-// ============================================================
-
-// zip: binds multiple same-domain streams into a tuple stream
-// map: applies a closure to each scalar value (single stream input)
-// Together they handle all multi-input transform cases.
-// NO method-call syntax — both are function calls.
 
 #[module]
 fn map_single(x: Stream<f64, Trade>) -> Stream<f64, Trade> {
@@ -276,25 +401,7 @@ fn map_single(x: Stream<f64, Trade>) -> Stream<f64, Trade> {
 }
 
 #[module]
-fn zip_and_map(bid: Stream<f64, Book>, ask: Stream<f64, Book>) -> Stream<f64, Book> {
-    // zip: many → one tuple stream
-    // map: transform the tuple
-    map(zip(bid, ask), |(b, a)| (b + a) / 2.0)
-}
-
-#[module]
-fn tuple_stream_in_primitive(
-    bid: Stream<f64, Book>,
-    ask: Stream<f64, Book>,
-) -> Stream<f64, Book> {
-    // zip produces Stream<(f64, f64), Book>
-    // lag delays the pair together, preserving alignment
-    let delayed = lag::<3>(zip(bid, ask));       // Stream<(f64, f64), Book>
-    map(delayed, |(b, a)| a - b)                 // extract lagged spread
-}
-
-#[module]
-fn three_way_zip(
+fn three_way(
     x: Stream<f64, Trade>,
     y: Stream<f64, Trade>,
     z: Stream<f64, Trade>,
@@ -303,40 +410,68 @@ fn three_way_zip(
 }
 
 // ============================================================
-// Runtime usage (v0.1, applies to all versions)
+// 23. TRACE — debug observation (passthrough + side-effect log)
+// ============================================================
+
+#[module]
+fn trace_demo(x: Stream<f64, Trade>) -> Stream<f64, Trade> {
+    let y = trace(x, "raw_input");  // logs value, passes through unchanged
+    lag::<3>(y)
+}
+
+// ============================================================
+// 24. SCAN — general fold (requires closure support)
+// ============================================================
+
+#[module]
+fn scan_demo(x: Stream<f64, Trade>) -> Stream<f64, Trade> {
+    // user-defined accumulation: EMA from scratch
+    scan(x, 0.0, |acc, val| 0.9 * acc + 0.1 * val)
+}
+
+// ============================================================
+// RUNTIME USAGE
 // ============================================================
 
 fn main() {
-    // --- Construction ---
+    // Construction — stream-only modules
     let mut m = MultiOut::new();
 
-    // --- Per-domain event driving via on::<C>() ---
-    let spread: f64 = m.on::<Trade>(100.5);         // single export
-    m.on::<Book>(100.0);                             // no export: ()
-    let windowed: f64 = m.on::<Timer1s>(());         // single export
+    // Construction — modules with scalar parameters
+    let mut sl = ScaledLag::new(1.5, 10);  // factor=1.5, window=10
 
-    // --- Same-domain multi-input ---
-    let mut s = BookSpread::new();
-    let _spread = s.on::<Book>((99.9, 100.1));       // In = (f64, f64)
+    // Per-domain event driving via on::<C>()
+    // Scalar params are NOT passed here — they live in the struct
+    let spread: f64 = m.on::<Trade>(100.5);
+    m.on::<Book>(100.0);
+    let windowed: f64 = m.on::<Timer1s>(());
 
-    // --- Cross-module: user only touches the outer module ---
+    let _ = sl.on::<Trade>(100.5);  // only stream input passed
+
+    // Cross-module: user only touches outer module
     let mut o = Outer::new();
-    let _result = o.on::<Trade>(101.0);
+    let _ = o.on::<Trade>(101.0);
     o.on::<Book>(100.5);
     o.on::<Timer1s>(());
 
-    // --- Event loop pattern ---
+    // Same-domain multi-input: In = (f64, f64)
+    let mut s = Spread::new();
+    let _ = s.on::<Book>((99.9, 100.1));
+
+    // Event loop pattern
     let mut m = MultiOut::new();
-    for (domain, value) in events() {
-        match domain {
-            "trade"   => { let _ = m.on::<Trade>(value); }
-            "book"    => { m.on::<Book>(value); }
-            "timer1s" => { let _ = m.on::<Timer1s>(()); }
+    let events = vec![
+        ("trade", 100.0_f64),
+        ("book", 99.5),
+        ("trade", 101.0),
+        ("timer", 0.0),
+    ];
+    for (domain, value) in &events {
+        match *domain {
+            "trade"  => { let _ = m.on::<Trade>(*value); }
+            "book"   => { m.on::<Book>(*value); }
+            "timer"  => { let _ = m.on::<Timer1s>(()); }
             _ => {}
         }
     }
-}
-
-fn events() -> Vec<(&'static str, f64)> {
-    vec![("trade", 100.0), ("book", 99.5), ("timer1s", 0.0)]
 }
