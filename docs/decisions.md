@@ -111,14 +111,17 @@ These features are designed for addition after the v0.1 core pipeline is stable,
 - **`select(cond, a, b)` primitive**: pointwise conditional selection — all three inputs must share the same domain, both branches are always evaluated (no short-circuit, no `if/else` sugar — this is a value multiplexer, not control flow)
 - **Multi-input rolling primitives**: `ts_corr::<N>(x, y)`, `ts_cov::<N>(x, y)` — PrimitiveField with multiple input ports
 
-### v0.4+: Scalar transforms
+### v0.4+: Scalar transforms and stream binding
 
-- **`.map(|v| expr)`**: the only method-call syntax in the DSL; applies a Rust closure to each scalar value; the closure sees plain `T`, not `Stream<T, C>`
-- No other method calls are planned; all primitives use function-call syntax
+- **`zip(a, b, ...)`**: binds multiple same-domain streams into a tuple stream. `zip(a, b)` → `Stream<(T1, T2), C>`. Tuple streams can flow into any primitive that satisfies trait bounds (e.g. `lag::<3>(zip(a, b))` works if `(T1, T2): Default + Clone`).
+- **`map(stream, |v| expr)`**: applies a Rust closure to each scalar value. Always takes a single stream input (use `zip` first for multi-input). The closure sees plain `T` (or `(T1, T2)` for tuple streams), not `Stream<T, C>`.
+- **Combined pattern**: `map(zip(bid, ask), |(b, a)| (b + a) / 2.0)` — zip binds, map transforms.
+- **No method-call syntax in the DSL**. `map` and `zip` are both function calls, consistent with all other primitives.
 
 ### Design decisions for future syntax
 
 - **No `if/else` expression sugar**: following Faust and Halide, conditional selection uses `select()` only. `if/else` implies control flow (one branch not evaluated), which is misleading in a dataflow graph where both branches always exist and execute.
 - **Boolean operators use `&` `|` `!`**, not `&&` `||`. `&&`/`||` imply short-circuit evaluation, which does not exist in stream computation.
 - **`pow` is a dual-input operator**, not a const-generic primitive. `pow(x, 2.0)` and `pow(x, y)` both work.
-- **`.map()` is the only method call**. All other DSL operations (including future additions) use function-call syntax to keep the callable model uniform.
+- **`zip` + `map` separation**: `zip` is pure binding (many → one tuple stream), `map` is pure scalar transform (one stream → one stream). Together they handle all multi-input transform cases. No method calls needed.
+- **No method-call syntax at all**. All DSL operations use function-call syntax to keep the callable model uniform.

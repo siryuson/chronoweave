@@ -262,21 +262,44 @@ fn neg_expression(x: Stream<f64, Trade>) -> Stream<f64, Trade> {
 }
 
 // ============================================================
-// v0.4+: .map() for scalar transforms (only method call in DSL)
+// v0.4+: zip (multi-stream binding) + map (scalar transform)
 // ============================================================
 
+// zip: binds multiple same-domain streams into a tuple stream
+// map: applies a closure to each scalar value (single stream input)
+// Together they handle all multi-input transform cases.
+// NO method-call syntax — both are function calls.
+
 #[module]
-fn map_demo(x: Stream<f64, Trade>) -> Stream<f64, Trade> {
-    // .map applies a closure to each scalar value.
-    // The closure sees plain T, not Stream<T, C>.
-    // This is the ONLY method call syntax allowed in the DSL.
-    x.map(|v| v.clamp(-1.0, 1.0))
+fn map_single(x: Stream<f64, Trade>) -> Stream<f64, Trade> {
+    map(x, |v| v.clamp(-1.0, 1.0))
 }
 
 #[module]
-fn map_with_chain(close: Stream<f64, Trade>) -> Stream<f64, Trade> {
-    let ret = close / lag::<1>(close) - 1.0;
-    ret.map(|v| v.max(0.0))    // ReLU-like: keep positive returns only
+fn zip_and_map(bid: Stream<f64, Book>, ask: Stream<f64, Book>) -> Stream<f64, Book> {
+    // zip: many → one tuple stream
+    // map: transform the tuple
+    map(zip(bid, ask), |(b, a)| (b + a) / 2.0)
+}
+
+#[module]
+fn tuple_stream_in_primitive(
+    bid: Stream<f64, Book>,
+    ask: Stream<f64, Book>,
+) -> Stream<f64, Book> {
+    // zip produces Stream<(f64, f64), Book>
+    // lag delays the pair together, preserving alignment
+    let delayed = lag::<3>(zip(bid, ask));       // Stream<(f64, f64), Book>
+    map(delayed, |(b, a)| a - b)                 // extract lagged spread
+}
+
+#[module]
+fn three_way_zip(
+    x: Stream<f64, Trade>,
+    y: Stream<f64, Trade>,
+    z: Stream<f64, Trade>,
+) -> Stream<f64, Trade> {
+    map(zip(x, y, z), |(a, b, c)| a * b + c)
 }
 
 // ============================================================
