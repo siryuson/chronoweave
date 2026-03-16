@@ -8,6 +8,18 @@ This document contains the current language-facing rules for chronoweave. It is 
 
 chronoweave modules are written as Rust free functions annotated with `#[module]`.
 
+The attribute accepts an optional `name` parameter to specify the generated struct name:
+
+```rust
+#[module]                       // struct name = PascalCase of fn name
+fn alpha(...) -> ... { ... }    // → struct Alpha
+
+#[module(name = "AlphaFactor")] // struct name = explicit
+fn alpha(...) -> ... { ... }    // → struct AlphaFactor
+```
+
+When `name` is omitted, the struct name is the PascalCase conversion of the function name. When provided, it is used verbatim. This mirrors the `#[primitive(name = "ema")]` convention.
+
 Current v0.1 surface constraints:
 
 - `fn` and `pub fn` are allowed.

@@ -575,7 +575,10 @@ The `Handles<C>` trait remains available for generic programming (e.g. writing f
 
 ### 7.1 Generated struct and namespace conventions
 
-Each `#[module] fn name(...)` generates a primary struct whose name is the PascalCase conversion of the function name. For example, `fn alpha(...)` generates `struct Alpha`, and `fn order_router(...)` generates `struct OrderRouter`.
+Each `#[module]` generates a primary struct. The struct name is determined by:
+
+- `#[module(name = "AlphaFactor")]` — uses the provided name verbatim
+- `#[module]` without `name` — PascalCase conversion of the function name (e.g. `fn alpha` → `struct Alpha`, `fn order_router` → `struct OrderRouter`)
 
 The generated struct and all associated items (trait impls) are placed inside a private module to avoid name collisions with user code:
 
