@@ -544,7 +544,36 @@ The general direction is clear:
 - generated modules implement `Handles<C>` only where semantically needed
 - primitive runtimes and generated modules share this protocol surface
 
-### 7.0 Generated struct and namespace conventions
+### 7.0 User-facing call convention
+
+Each generated struct includes an inherent `on<C>` method that delegates to the trait implementation:
+
+```rust
+impl Alpha {
+    pub fn on<C>(&mut self, input: <Self as InputOf<C>>::In) -> <Self as OutputOf<C>>::Out
+    where
+        Self: Handles<C>,
+    {
+        <Self as Handles<C>>::on(self, input)
+    }
+}
+```
+
+This lets users specify the domain via turbofish on the method itself:
+
+```rust
+let mut alpha = Alpha::new();
+
+let z = alpha.on::<Trade>(1.5);
+alpha.on::<Book>(2.0);
+let w = alpha.on::<Timer1s>(());
+```
+
+When `InputOf<C>::In` is unique across all implemented domains, turbofish may be omitted and rustc infers the domain. When ambiguous (e.g. multiple domains with `In = f64`), turbofish is required.
+
+The `Handles<C>` trait remains available for generic programming (e.g. writing functions generic over any module that handles a given domain).
+
+### 7.1 Generated struct and namespace conventions
 
 Each `#[module] fn name(...)` generates a primary struct whose name is the PascalCase conversion of the function name. For example, `fn alpha(...)` generates `struct Alpha`, and `fn order_router(...)` generates `struct OrderRouter`.
 
@@ -573,7 +602,7 @@ Field naming: snake_case callee name plus counter suffix (`lag_0`, `hold_0`, `al
 
 Construction: the generated struct has an inherent `fn new() -> Self` that calls `new()` on each child primitive and module.
 
-### 7.1 Aggregation form
+### 7.2 Aggregation form
 
 Per-domain runtime aggregation uses Rust tuple-like forms.
 
@@ -587,7 +616,7 @@ This rule applies to both `InputOf<C>::In` and `OutputOf<C>::Out`.
 
 This keeps the runtime interface minimal and makes cross-module composition straightforward: callers directly pass values or tuples without needing to know generated struct names.
 
-### 7.2 Aggregation ordering
+### 7.3 Aggregation ordering
 
 The ordering rule must be stable and syntax-derived.
 
@@ -601,7 +630,7 @@ For child callable invocation inside generated module code:
 - child input aggregation follows that child's `DomainInterface<C>.input_ports` order
 - child output destructuring follows that child's `DomainInterface<C>.output_ports` order
 
-### 7.3 Zero-port domains
+### 7.4 Zero-port domains
 
 - if a relevant domain `C` has no direct module inputs, then `InputOf<C>::In = ()`
 - if a relevant domain `C` has no direct exported outputs, then `OutputOf<C>::Out = ()`
@@ -611,7 +640,7 @@ This is especially important for stateful cross-domain primitives:
 - a module may need `Handles<C>` with `In = ()` in order to schedule live child state transitions on `C`
 - a module may need `Handles<C>` with `Out = ()` when `C` only updates state needed by another domain
 
-### 7.4 Examples
+### 7.5 Examples
 
 If a module `Alpha` has direct `Trade`-domain input `trade: f64` and one `Trade`-domain export `z: f64`:
 
@@ -742,6 +771,13 @@ mod __chronoweave_alpha {
                 window_sum_0: WindowSum::new(),
             }
         }
+
+        pub fn on<C>(&mut self, input: <Self as InputOf<C>>::In) -> <Self as OutputOf<C>>::Out
+        where
+            Self: Handles<C>,
+        {
+            <Self as Handles<C>>::on(self, input)
+        }
     }
 
     // --- Trade domain ---
@@ -814,3 +850,14 @@ pub use __chronoweave_alpha::Alpha;
 - Timer1s handler: only `window_sum_0.on(())` — emits and resets (tumbling window ✓)
 - `timer` input param participates in Timer1s handler even though it carries `()` (relevant-domain ✓)
 - No `Handles<C>` for any domain other than Trade, Book, Timer1s (pruning ✓)
+
+### User-facing usage
+
+```rust
+let mut alpha = Alpha::new();
+
+// Drive events by domain:
+let z = alpha.on::<Trade>(1.5);     // returns f64 (z output)
+alpha.on::<Book>(2.0);              // returns () (no Book exports)
+let w = alpha.on::<Timer1s>(());    // returns f64 (w output)
+```
