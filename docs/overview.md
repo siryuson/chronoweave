@@ -110,6 +110,9 @@ This staged architecture is now deliberate rather than provisional. It is the ma
 - [docs/decisions.md](./decisions.md)
   Closed architecture decisions and v0.1 scope exclusions.
 
+- [docs/testing.md](./testing.md)
+  Canonical validation strategy, factor-corpus policy, and synthetic quantitative fixtures.
+
 ## Current Status
 
 chronoweave v0.1 core architecture is closed and ready for implementation.
@@ -125,3 +128,13 @@ The architecture is now intentionally moving toward a hierarchical callable grap
 The main remaining open risks are:
 
 - the exact runtime and lowering consequences once one logical port participates in multiple atomic domains
+
+## Validation Direction
+
+chronoweave now treats quantitative factor translation as a primary regression target rather than as example-only material.
+
+The canonical test direction is:
+
+- register every Alpha101 and Alpha191 factor ID in a factor corpus
+- drive supported cases with stable synthetic `Bar1d`, `Trade`, and `DayClose` fixtures
+- keep unsupported cases visible as registry entries until the required DSL/runtime features are implemented

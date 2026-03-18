@@ -1,243 +1,29 @@
-// ============================================================
-// chronoweave — complete syntax surface reference
-// ============================================================
-//
-// This file shows ALL planned user-facing syntax.
-// Each section is marked with its target version.
-// This is a design-time reference, not compilable.
-
 use chronoweave::*;
-
-// ============================================================
-// Domain types — user-defined ZSTs
-// ============================================================
 
 struct Trade;
 struct Book;
 struct Timer1s;
-struct Bar1d;
 
-// ============================================================
-// 1. MODULE DECLARATION
-// ============================================================
-
-// Basic: struct name = PascalCase of fn name
 #[module]
-fn simple(x: Stream<f64, Trade>) -> Stream<f64, Trade> {
-    lag::<1>(x)
-}
-// → struct Simple, Simple::new()
-
-// Explicit struct name
-#[module(name = "TickReturn")]
-fn tick_ret(close: Stream<f64, Trade>) -> Stream<f64, Trade> {
-    close - lag::<1>(close)
-}
-// → struct TickReturn, TickReturn::new()
-
-// Mixed stream + scalar parameters
-#[module]
-fn scaled_lag(
-    x: Stream<f64, Trade>,   // stream → passed via on::<Trade>()
-    factor: f64,              // scalar → stored in struct, passed via new()
-    window: usize,            // scalar → stored in struct, passed via new()
-) -> Stream<f64, Trade> {
-    lag::<3>(x) * factor      // factor behaves like domain-free literal
-}
-// → struct ScaledLag { factor: f64, window: usize, lag_0: ... }
-// → ScaledLag::new(factor: f64, window: usize)
-// → scaled_lag.on::<Trade>(100.5)
-
-// Multi-output
-#[module]
-fn multi_out(
+fn alpha(
     trade: Stream<f64, Trade>,
     book: Stream<f64, Book>,
     timer: Stream<(), Timer1s>,
 ) -> (Stream<f64, Trade>, Stream<f64, Timer1s>) {
     let x = lag::<3>(trade);
-    let mid = hold::<Trade>(book);
-    let spread = x - mid;
-    let w = window_sum::<Timer1s>(spread);
-    (spread, w)
+    let y = hold::<Trade>(book);
+    let z = x + y;
+    let w = window_sum::<Timer1s>(z);
+    (z, w)
 }
 
-// ============================================================
-// 2. LET BINDINGS AND DESTRUCTURING
-// ============================================================
+fn main() {
+    let mut alpha = Alpha::new();
 
-#[module]
-fn bindings_demo(
-    t: Stream<f64, Trade>,
-    b: Stream<f64, Book>,
-    timer: Stream<(), Timer1s>,
-) -> Stream<f64, Trade> {
-    let x = lag::<3>(t);
-    let (spread, _windowed) = multi_out(t, b, timer); // tuple destructuring
-    let _unused = lag::<1>(t); // unused → liveness pruning
-    spread + x
+    let _ = alpha.on::<Trade>(1.5);
+    alpha.on::<Book>(2.0);
+    let _ = alpha.on::<Timer1s>(());
 }
-
-// ============================================================
-// 3. CROSS-MODULE COMPOSITION
-// ============================================================
-
-#[module]
-fn outer(
-    t: Stream<f64, Trade>,
-    b: Stream<f64, Book>,
-    timer: Stream<(), Timer1s>,
-) -> Stream<f64, Trade> {
-    let (spread, _w) = multi_out(t, b, timer); // child fully encapsulated
-    spread + t // stream reuse: t used both in multi_out and here
-}
-
-// ============================================================
-// 4. ARITHMETIC — binary operators
-// ============================================================
-
-#[module]
-fn arithmetic_demo(a: Stream<f64, Trade>, b: Stream<f64, Trade>) -> Stream<f64, Trade> {
-    let sum  = a + b;
-    let diff = a - b;
-    let prod = a * b;
-    let quot = a / b;
-    let nested = (a + b) * (a - b); // parenthesized sub-expressions
-    let reuse = a + a; // stream reuse is always valid
-    nested
-}
-
-// ============================================================
-// 5. SCALAR LITERALS — domain-free, inferred from context
-// ============================================================
-
-#[module]
-fn normalized_return(close: Stream<f64, Trade>) -> Stream<f64, Trade> {
-    close / lag::<1>(close) - 1.0 // 1.0 adopts Trade domain
-}
-
-#[module]
-fn weighted(a: Stream<f64, Trade>, b: Stream<f64, Trade>) -> Stream<f64, Trade> {
-    a * 0.7 + b * 0.3
-}
-
-#[module]
-fn with_epsilon(x: Stream<f64, Trade>) -> Stream<f64, Trade> {
-    x / (lag::<1>(x) + 1e-12)
-}
-
-// ============================================================
-// 6. UNARY NEGATION — desugars to 0.0 - x
-// ============================================================
-
-#[module]
-fn negate(x: Stream<f64, Trade>) -> Stream<f64, Trade> {
-    -x // → 0.0 - x
-}
-
-#[module]
-fn negate_expr(x: Stream<f64, Trade>) -> Stream<f64, Trade> {
-    -(x - lag::<1>(x)) // → 0.0 - (x - lag::<1>(x))
-}
-
-// ============================================================
-// 7. PRIMITIVES — v0.1 built-ins
-// ============================================================
-
-#[module]
-fn v01_builtins(
-    trade: Stream<f64, Trade>,
-    book: Stream<f64, Book>,
-    timer: Stream<(), Timer1s>,
-) -> (Stream<f64, Trade>, Stream<f64, Timer1s>) {
-    let a = lag::<5>(trade);              // same-domain delay
-    let b = hold::<Trade>(book);          // cross-domain latest-value hold
-    let c = window_sum::<Timer1s>(a);     // cross-domain tumbling sum
-    (a + b, c)
-}
-
-// ============================================================
-// 8. UNARY MATH PRIMITIVES — stateless same-domain InlineExpr
-// ============================================================
-
-#[module]
-fn unary_math(x: Stream<f64, Trade>) -> Stream<f64, Trade> {
-    abs(x)       // |x|
-}
-
-#[module]
-fn log_return(close: Stream<f64, Trade>) -> Stream<f64, Trade> {
-    log(close / lag::<1>(close))  // ln(close/prev)
-}
-
-#[module]
-fn misc_math(x: Stream<f64, Trade>) -> Stream<f64, Trade> {
-    let s = sign(x);       // -1.0, 0.0, or 1.0
-    let r = sqrt(abs(x));  // √|x|
-    let f = floor(x);      // ⌊x⌋
-    let c = ceil(x);       // ⌈x⌉
-    s + r + f + c
-}
-
-// ============================================================
-// 9. BINARY MATH — dual-input same-domain operators
-// ============================================================
-
-#[module]
-fn binary_math(x: Stream<f64, Trade>, y: Stream<f64, Trade>) -> Stream<f64, Trade> {
-    let p = pow(x, 2.0);     // x^2, literal as second arg
-    let q = pow(x, y);       // x^y, both streams
-    let lo = min(x, y);      // pointwise min (NOT rolling)
-    let hi = max(x, y);      // pointwise max (NOT rolling)
-    lo + hi
-}
-
-// ============================================================
-// 10. CONVENIENCE ALIASES — macro-expanded to lag + arithmetic
-// ============================================================
-
-#[module]
-fn aliases(close: Stream<f64, Trade>) -> Stream<f64, Trade> {
-    let d  = delta::<5>(close);     // → close - lag::<5>(close)
-    let r  = returns::<1>(close);   // → (close - lag::<1>(close)) / lag::<1>(close)
-    d + r
-}
-
-// ============================================================
-// 11. SAME-DOMAIN ROLLING PRIMITIVES — ts_xxx::<N>(x)
-//     PrimitiveField, const generic window size
-// ============================================================
-
-#[module]
-fn rolling_basics(close: Stream<f64, Bar1d>) -> Stream<f64, Bar1d> {
-    let avg = ts_mean::<20>(close);
-    let vol = ts_std::<20>(close);
-    vol / (avg + 1e-12) // coefficient of variation
-}
-
-#[module]
-fn rolling_suite(
-    close: Stream<f64, Bar1d>,
-    high: Stream<f64, Bar1d>,
-    low: Stream<f64, Bar1d>,
-) -> (Stream<f64, Bar1d>, Stream<f64, Bar1d>, Stream<f64, Bar1d>) {
-    let s  = ts_sum::<10>(close);
-    let hi = ts_max::<10>(high);
-    let lo = ts_min::<10>(low);
-    (s, hi, lo)
-}
-
-#[module]
-fn rolling_rank(close: Stream<f64, Bar1d>) -> Stream<f64, Bar1d> {
-    ts_rank::<20>(close) // fractional rank in [0, 1]
-}
-
-#[module]
-fn rolling_product(ret: Stream<f64, Bar1d>) -> Stream<f64, Bar1d> {
-    ts_product::<20>(ret) // rolling product (compounding)
-}
-
-// ============================================================
 // 12. EMA AND DECAY-WEIGHTED AVERAGES
 // ============================================================
 

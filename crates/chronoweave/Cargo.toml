@@ -1,0 +1,12 @@
+[package]
+name = "chronoweave"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+chronoweave-macros = { path = "../chronoweave-macros" }
+chronoweave-runtime = { path = "../chronoweave-runtime" }
+
+[lib]
+path = "src/lib.rs"

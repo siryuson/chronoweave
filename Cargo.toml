@@ -1,0 +1,21 @@
+[workspace]
+members = [
+    "crates/chronoweave",
+    "crates/chronoweave-macros",
+    "crates/chronoweave-runtime",
+]
+resolver = "2"
+
+[workspace.package]
+edition = "2021"
+version = "0.1.0"
+license = "MIT"
+authors = ["sunsiyu"]
+
+[workspace.dependencies]
+proc-macro2 = "1"
+quote = "1"
+syn = { version = "2", features = ["full", "extra-traits"] }
+
+[workspace.lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(rust_analyzer)'] }

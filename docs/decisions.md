@@ -10,9 +10,10 @@ chronoweave follows semver starting from `0.x`. The `0.x` series is the developm
 
 ```text
 chronoweave/              workspace root
-├── chronoweave/          facade crate (re-exports runtime + macro)
-├── chronoweave-macros/   proc macro crate (#[module] expansion, depends on syn/quote)
-└── chronoweave-runtime/  runtime traits + built-in primitives
+└── crates/
+    ├── chronoweave/          facade crate (re-exports runtime + macro)
+    ├── chronoweave-macros/   proc macro crate (#[module] expansion, depends on syn/quote)
+    └── chronoweave-runtime/  runtime traits + built-in primitives
 ```
 
 The macros crate generates code referencing runtime types by path — it does not depend on `chronoweave-runtime` at compile time.
@@ -34,6 +35,8 @@ Primitives and modules share the same `Handles<C>` trait. Multi-domain primitive
 - arity 0 → `()`
 - arity 1 → bare type
 - arity N≥2 → flat tuple in port order
+
+The same rule applies across module boundaries. Child module calls use direct `()`, bare values, or flat tuples; the code generator does not introduce per-call aggregation structs.
 
 ### Cross-module calls
 
@@ -67,6 +70,7 @@ Module parameters may be either `Stream<T, D>` (stream) or any other type (scala
 - Scalar parameters are stored as fields in the generated struct and passed via `new(...)` at construction time.
 - In the DSL body, scalar parameters behave like domain-free values (same as literals) — they adopt the domain of their usage context.
 - When a module calls a child module, scalar arguments are forwarded to the child's `new()`, not to `on()`.
+- A generated module constructor takes exactly the module's scalar parameters in declaration order. Modules with no scalar parameters therefore expose `new() -> Self`.
 
 ```rust
 #[module]
@@ -109,6 +113,16 @@ The following are explicitly deferred beyond v0.1:
 ## Permanent Scope Exclusions
 
 - cross-sectional operators (`cs_rank`, `scale`, industry neutralization) — cross-sectional results should be injected as event streams from external systems, not computed inside the framework
+
+## Validation Corpus
+
+chronoweave uses a registry-first quantitative validation corpus.
+
+- Alpha101 and Alpha191 are the canonical public factor families for automated validation.
+- Every factor ID from those families should exist in the repository's factor registry, even if the current implementation cannot execute it yet.
+- Unsupported factors remain registered as `blocked` entries until the missing DSL/runtime features or formula transcription work is completed.
+- The green automated baseline should come from runnable factors plus registry completeness checks, not from leaving permanently failing tests in the suite.
+- The canonical synthetic test domains are `Bar1d`, `Trade`, and `DayClose`.
 
 ## Extension Roadmap
 

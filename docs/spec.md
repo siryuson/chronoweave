@@ -46,7 +46,7 @@ chronoweave keeps module calls and primitive calls surface-unified.
   - a built-in primitive,
   - a future user-defined primitive, or
   - another visible `#[module]` module.
-- Ordinary Rust free function calls are rejected inside `#[module]`.
+- Ordinary Rust free function calls are not part of the DSL. Calls that the macro can conclusively identify as ordinary Rust items are rejected during callable resolution; unresolved external paths may fall through to rustc after expansion.
 - Closures are rejected inside `#[module]`.
 - Recursive module calls are rejected in v0.1.
 
@@ -84,10 +84,10 @@ v0.1 supports calling one `#[module]` from inside another. Because Rust proc mac
 
 The resolution mechanism is:
 
-1. Each `#[module]` expansion generates a struct that implements `Handles<C>` for each relevant domain.
-2. When the macro encounters a call to a name that is not a built-in primitive, it assumes the callee is an external module and generates code that instantiates the callee's struct as a child field.
+1. Each `#[module]` expansion generates a struct that implements `Handles<C>` for each relevant domain and provides `new(...)` for its scalar constructor parameters.
+2. When the macro encounters a call to a name that is not a built-in primitive, it treats the callee as an external module candidate and generates code that instantiates the callee's struct as a child field.
 3. The macro infers the output domains of the child call by bidirectional domain propagation from the parent module's own return type annotation and primitive domain rules. No extra annotation is needed on the `let` binding at the call site.
-4. Rustc validates that the callee struct implements the required `Handles<C>` traits with compatible input/output types after expansion. If the callee is not a valid callable, the user sees a standard Rust trait-bound error.
+4. If the macro can conclusively prove that the callee is not a DSL callable, it emits a callable-resolution error at macro time. Otherwise rustc validates after expansion that the callee struct implements the required `Handles<C>` traits with compatible input/output types; unresolved external candidates may therefore surface as standard Rust trait-bound errors.
 
 The user imports external modules through standard Rust `use` paths. No additional attribute or declaration is required beyond making the callee's generated struct visible.
 
@@ -175,6 +175,25 @@ pub struct Stream<T, D> {
 ```
 
 This type exists so that user code type-checks and IDE tooling recognizes `Stream` references before macro expansion. The `#[module]` proc macro intercepts the entire annotated function and replaces it with generated code. `Stream<T, D>` does not appear in any generated output.
+
+### 2.1.3 IDE support and limits
+
+chronoweave provides a `cfg(rust_analyzer)` editor-only stub surface so that rust-analyzer can:
+
+- resolve primitive names such as `lag`, `ts_rank`, `hold`, and `select`
+- understand turbofish syntax on built-in primitives
+- type-check common arithmetic, rolling, and cross-domain call shapes inside `#[module]` bodies
+- show reasonable hover information for parameters and intermediate bindings before macro expansion
+
+These editor-only items are not part of the runtime execution model. They exist only for IDE analysis before the proc macro replaces the annotated function.
+
+The current limit is that rust-analyzer still sees ordinary Rust operators before macro expansion. In particular:
+
+- comparisons such as `close > lag::<1>(close)` are still analyzed as Rust `bool` expressions
+- boolean combinations such as `a & b` and `!a` can be stubbed for typed `Stream<bool, D>` values, but intermediate comparison expressions are still subject to Rust's own operator typing
+- hover text and expected-type hints may therefore be approximate for some intermediate expressions even when final macro expansion is correct
+
+This is an editor tooling limitation, not a DSL semantic rule.
 
 ### 2.1.2 Type handling
 
@@ -416,7 +435,7 @@ The minimum error classes are:
   Unsupported constructs in `#[module]`, such as control flow, closures, method calls, nested destructuring, or non-path callees.
 
 - callable resolution errors
-  A call target is not a visible DSL callable, resolves to an ordinary Rust item, or forms forbidden recursion in v0.1.
+  A call target is conclusively known by the macro not to be a visible DSL callable, or forms forbidden recursion in v0.1. External paths that the macro cannot conclusively classify may still fail later as rustc trait-bound errors on generated `Handles<C>` uses.
 
 - binding and arity errors
   A destructuring pattern or module return shape does not match the callable output arity.
